@@ -1,0 +1,13 @@
+Listening Shelf privacy policy
+Being Hero • beinghero96@gmail.com
+Effective on initial release of version 1.0
+
+Listening Shelf needs no account. Being Hero operates no analytics, advertising, tracking or audio upload service in this app. The bundled listening example works offline.
+
+Your device stores feeds, playback position and history, settings, likes, bookmarks, queue, downloaded audio, artwork, cached feed information and transcripts in app storage. Speech recognition processes saved audio on your device. The app does not request microphone access. Shelf search stays local. In Discover, tapping Podverse or fyyd sends your search terms, IP address and request headers to that directory. Artwork hosts also receive your IP address and image requests. These services handle requests under their own policies.
+
+When you preview a feed, refresh subscriptions, load artwork, play or save an episode or request chapters or a transcript, your device connects directly to the feed publisher and its hosting and delivery providers. These providers receive your IP address, requested URL and normal request headers, and can infer listening activity. They may redirect requests, measure listening or deliver advertising under their own policies. Being Hero does not control their retention or sharing. Only add trusted public feeds. Do not use private or tokenized feed links.
+
+You can unfollow shows to stop routine refreshes and remove downloads individually. Caches may persist. Clear app storage in Android Settings or uninstall to remove local data. This does not remove records held independently by publishers.
+
+If you email support, Being Hero uses your email address and message to respond and keeps correspondence only as needed for support and legal obligations. Contact the address above with privacy questions or deletion requests. Changes will be published here and in the web policy.
