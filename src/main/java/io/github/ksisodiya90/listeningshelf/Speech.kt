@@ -15,24 +15,40 @@ import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 
-private fun Wave.prepareModel(): File {
-    val dir = File(filesDir, "speech")
-    val ready = File(dir, "ready")
-    if (!ready.exists()) {
-        ZipInputStream(assets.open("model.zip")).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val dest = File(dir, entry.name)
-                require(dest.canonicalPath.startsWith(dir.canonicalPath + "/"))
-                if (!entry.isDirectory) {
-                    dest.parentFile!!.mkdirs()
-                    dest.outputStream().use { zip.copyTo(it) }
-                }
+private val modelLock = Any()
+
+// A marker left by an older install may outlive an incomplete or corrupt model.
+private fun Wave.openSpeechModel(): Model =
+    synchronized(modelLock) {
+        val dir = File(filesDir, "speech")
+        val model = File(dir, "vosk-model-small-en-us-0.15")
+        val ready = File(dir, "ready")
+        if (ready.exists()) {
+            try {
+                return@synchronized Model(model.absolutePath)
+            } catch (_: java.io.IOException) {
+                check(ready.delete())
             }
         }
+        unpackModel(dir)
+        val loaded = Model(model.absolutePath)
         ready.createNewFile()
+        loaded
     }
-    return File(dir, "vosk-model-small-en-us-0.15")
+
+private fun Wave.unpackModel(dir: File) {
+
+    ZipInputStream(assets.open("model.zip")).use { zip ->
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            val dest = File(dir, entry.name)
+            require(dest.canonicalPath.startsWith(dir.canonicalPath + "/"))
+            if (!entry.isDirectory) {
+                dest.parentFile!!.mkdirs()
+                dest.outputStream().use { zip.copyTo(it) }
+            }
+        }
+    }
 }
 
 private data class AudioBlock(val samples: ShortArray, val offset: Long)
@@ -74,7 +90,7 @@ suspend fun Wave.recognize(
                     info.getLong(MediaFormat.KEY_DURATION)
                 else ep.duration * 1000L
             val concurrency = workerCount(micros)
-            Model(prepareModel().absolutePath).use { model ->
+            openSpeechModel().use { model ->
                 coroutineScope {
                     val blocks = Channel<AudioBlock>(2)
                     val done = AtomicLong()

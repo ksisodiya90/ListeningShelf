@@ -16,7 +16,9 @@ data class Show(
     val author: String = "",
     val feed: String = "",
     val art: String = "",
-)
+) {
+    @Transient var chartRank: Int = 0
+}
 
 data class Cue(val at: Long, val text: String)
 
@@ -55,7 +57,7 @@ val http =
 
 fun request(url: String) =
     http
-        .newCall(Request.Builder().url(url).header("User-Agent", "ListeningShelf/1.1 Android").build())
+        .newCall(Request.Builder().url(url).header("User-Agent", "ListeningShelf/1.3 Android").build())
         .execute()
         .also {
             if (!it.isSuccessful) {

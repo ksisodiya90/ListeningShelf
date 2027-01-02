@@ -212,8 +212,6 @@ fun Home() {
     val app = wave.current
     val narrow =
         LocalConfiguration.current.screenWidthDp < 370 || LocalDensity.current.fontScale > 1.1f
-    val short =
-        LocalConfiguration.current.screenHeightDp < 735 || LocalDensity.current.fontScale > 1.2f
     val selection = app.followed.toList()
     LaunchedEffect(selection) { selection.take(15).forEach { app.refresh(it) } }
     val e = app.current ?: intro
@@ -235,24 +233,12 @@ fun Home() {
                     Round(I.Add, "Add a podcast", purple, onAccent) { route.addFeed() }
                 else if (!narrow)
                     Round(I.History, "Listening history", surfaceTile) {
-                        route.go(2)
+                        route.go(3)
                         route.library = "History"
                     }
                 Round(I.Settings, "Settings", lavender) { route.settings = true }
             }
         }
-        if (short && selection.isEmpty())
-            item(key = "add") {
-                Chip(
-                    "Add a podcast",
-                    I.Add,
-                    purple,
-                    onAccent,
-                    Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 14.dp),
-                ) {
-                    route.addFeed()
-                }
-            }
         if (app.hero)
             item(key = "hero") {
                 Box(
@@ -351,7 +337,7 @@ fun Home() {
                     Modifier.padding(horizontal = 14.dp)
                         .padding(top = 12.dp)
                         .fillMaxWidth()
-                        .bounce(surfaceTile, rnd(24)) { route.go(1) }
+                        .bounce(surfaceTile, rnd(24)) { route.go(2) }
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -366,36 +352,17 @@ fun Home() {
                 }
             }
         }
-        if (!short && selection.isEmpty())
+        if (selection.isEmpty())
             item {
-                Column(
-                    Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
-                        .fillMaxWidth()
-                        .background(surfaceTile, rnd(30))
-                        .padding(19.dp)
+                Heading("Your shows")
+                Chip(
+                    "Find a podcast",
+                    I.Search,
+                    lavender,
+                    ink,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            Modifier.size(48.dp).background(lavender, flower()),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(I.RssFeed, null, tint = purple)
-                        }
-                        Label("Start your shelf", 22, true, mod = Modifier.weight(1f))
-                    }
-                    Gap(10)
-                    Label(
-                        "Copy the RSS link from a podcast’s website. Preview the show, then tap Follow to get its latest episodes here.",
-                        15,
-                        color = muted,
-                    )
-                    Gap(16)
-                    Chip("Add a podcast", I.Add, purple, onAccent, Modifier.fillMaxWidth()) {
-                        route.addFeed()
-                    }
+                    route.addFeed()
                 }
             }
         if (selection.isNotEmpty())
@@ -489,6 +456,55 @@ fun Home() {
                         }
                     }
                 }
+            }
+        item(key = "offline") {
+            Heading("Downloads") {
+                route.library = "Downloads"
+                route.go(3)
+            }
+            if (app.saved.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .bounce(surfaceTile, rnd(24)) {
+                            route.library = "Downloads"
+                            route.go(3)
+                        }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(I.Download, null, tint = purple)
+                    Label(
+                        "Download an episode to listen offline.",
+                        15,
+                        color = muted,
+                        mod = Modifier.weight(1f),
+                    )
+                }
+            } else EpisodeRail(app.saved.toList())
+        }
+        item(key = "recommendations") { HomePicks(selection) }
+        item(key = "explore") {
+            Heading("More to explore") { route.addFeed() }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(shelves) { i, name ->
+                    Chip(
+                        name,
+                        listOf(I.Star, I.TrendingUp, I.NewReleases)[i],
+                        if (i == 0) purple else lavender,
+                    ) {
+                        route.browse = name
+                        route.addFeed()
+                    }
+                }
+            }
+        }
+        if (selection.isNotEmpty())
+            item {
                 Row(
                     Modifier.fillMaxWidth()
                         .padding(horizontal = 20.dp)
@@ -1030,7 +1046,129 @@ fun SettingsPage() {
         PolicyButton("Privacy policy", "privacy.txt")
         PolicyButton("Open-source notices", "NOTICE.txt")
         PolicyButton("Apache License 2.0", "LICENSE-Apache-2.0.txt")
-        Label("Listening Shelf 1.2 · Being Hero", 13, true, muted)
+        Label("Listening Shelf 1.3 · Being Hero", 13, true, muted)
         Label("beinghero96@gmail.com", 14, color = muted)
+    }
+}
+
+@Composable
+private fun EpisodeRail(episodes: List<Episode>) {
+    val app = wave.current
+    val route = nav.current
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(episodes, key = { it.id }) { episode ->
+            Row(
+                Modifier.widthIn(max = 296.dp)
+                    .bounce(surfaceTile, rnd(26)) { route.info(episode) }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Cover(episode.art, Modifier.size(62.dp), 17)
+                Column(Modifier.weight(1f)) {
+                    Label(episode.show.title, 12, color = muted, lines = 1)
+                    Gap(3)
+                    Label(episode.title, 15, true, lines = 2)
+                }
+                val active = app.current?.id == episode.id && app.playing
+                Round(
+                    if (active) I.Pause else I.PlayArrow,
+                    if (active) "Pause" else "Play",
+                    purple,
+                    onAccent,
+                ) {
+                    app.toggle(episode)
+                }
+            }
+        }
+    }
+}
+
+private val starters =
+    listOf(
+        Show("Planet Money", "NPR", "https://feeds.npr.org/510289/podcast.xml"),
+        Show("Discovery", "BBC World Service", "https://podcasts.files.bbci.co.uk/p002w557.rss"),
+        Show(
+            "99% Invisible",
+            "Roman Mars",
+            "https://feeds.99percentinvisible.org/99percentinvisible",
+        ),
+        Show("Up First", "NPR", "https://feeds.npr.org/510318/podcast.xml"),
+        Show("StarTalk", "Neil deGrasse Tyson", "https://feeds.simplecast.com/4T39_jAj"),
+        Show("Science Magazine Podcast", "Science", "https://feeds.megaphone.fm/AAAS8717073854"),
+    )
+
+internal fun recommendations(
+    shows: List<Show>,
+    feeds: Map<String, List<Episode>>,
+    history: List<Episode>,
+    likes: List<Episode>,
+    excluded: Set<String>,
+): List<Episode> {
+    val played = history.map { it.id }.toSet() + excluded
+    val favorite = likes.map { it.show.feed }.toSet()
+    val recent = history.take(10).map { it.show.feed }.toSet()
+    return shows
+        .sortedByDescending {
+            (if (it.feed in favorite) 2 else 0) + (if (it.feed in recent) 1 else 0)
+        }
+        .mapNotNull { show -> feeds[show.feed]?.firstOrNull { it.id !in played } }
+        .take(8)
+}
+
+@Composable
+private fun HomePicks(selection: List<Show>) {
+    val app = wave.current
+    val route = nav.current
+    val picks =
+        recommendations(
+            selection,
+            app.feeds,
+            app.history,
+            app.likes,
+            (app.saved + app.queue + listOfNotNull(app.current)).map { it.id }.toSet(),
+        )
+    val suggestions =
+        starters.filter { candidate ->
+            (selection + app.history.map { it.show }).none {
+                it.feed == candidate.feed || it.title.equals(candidate.title, true)
+            }
+        }
+    if (picks.isNotEmpty()) {
+        Heading("For you")
+        EpisodeRail(picks)
+    } else if (suggestions.isNotEmpty()) {
+        Heading("Shows to try")
+        val colors = accentPalette(dark.current)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(suggestions) { i, show ->
+                val color = colors[i % colors.size]
+                Column(
+                    Modifier.width(173.dp)
+                        .bounce(lerp(surfaceTile, color, .14f), rnd(26)) { route.open(show) }
+                        .padding(16.dp)
+                ) {
+                    Box(
+                        Modifier.size(44.dp).background(color, flower(8)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            I.Podcasts,
+                            null,
+                            tint = if (dark.current) Color.Black else Color.White,
+                        )
+                    }
+                    Gap(16)
+                    Label(show.title, 17, true, lines = 1)
+                    Label(show.author, 13, color = muted, lines = 1)
+                }
+            }
+        }
     }
 }

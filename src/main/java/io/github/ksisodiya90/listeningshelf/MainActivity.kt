@@ -53,7 +53,8 @@ class Nav : androidx.lifecycle.ViewModel() {
     var sheet by mutableStateOf("")
     var detail by mutableStateOf<Episode?>(null)
     var directory by mutableStateOf("")
-    var results by mutableStateOf<List<Show>?>(null)
+    var browse by mutableStateOf("Top charts")
+    val directoryCache = linkedMapOf<String, Pair<Long, List<Show>>>()
     var query by mutableStateOf("")
     var library by mutableStateOf("Shows")
 
@@ -199,9 +200,9 @@ class MainActivity : ComponentActivity() {
                                                 holder.SaveableStateProvider(page) {
                                                     when (page) {
                                                         0 -> Home()
-                                                        1 -> QueuePage()
-                                                        2 -> LibraryPage()
-                                                        else -> SearchPage()
+                                                        1 -> SearchPage()
+                                                        2 -> QueuePage()
+                                                        else -> LibraryPage()
                                                     }
                                                 }
                                             }
@@ -255,8 +256,8 @@ fun Dock(mod: Modifier) {
     val route = nav.current
     val app = wave.current
     val motion = app.motion
-    val labels = listOf("Home", "Queue", "Library", "Discover")
-    val icons = listOf(I.Home, A.QueueMusic, I.LibraryMusic, I.Search)
+    val labels = listOf("Home", "Discover", "Queue", "Library")
+    val icons = listOf(I.Home, I.Search, A.QueueMusic, I.LibraryMusic)
     BoxWithConstraints(
         mod.padding(horizontal = 12.dp, vertical = 7.dp)
             .widthIn(max = 460.dp)
@@ -301,7 +302,7 @@ fun Dock(mod: Modifier) {
                 ) {
                     BadgedBox(
                         badge = {
-                            if (i == 1 && app.queue.isNotEmpty())
+                            if (i == 2 && app.queue.isNotEmpty())
                                 Badge {
                                     Text(
                                         if (app.queue.size > 99) "99+"

@@ -165,7 +165,7 @@ fun PlayerPage(e: Episode, expansion: Float) {
                         route.full = false
                     }
                     Spacer(Modifier.weight(1f))
-                    Chip("Up next", A.QueueMusic, light, toolbarInk) { route.go(1) }
+                    Chip("Up next", A.QueueMusic, light, toolbarInk) { route.go(2) }
                     Round(I.Info, "Episode information", light, toolbarInk, 48, joined(-1)) {
                         route.info(e)
                     }

@@ -51,9 +51,8 @@ fun PolicyButton(title: String, file: String) {
 
 fun Nav.addFeed() {
     directory = ""
-    results = null
     query = ""
-    go(3)
+    go(1)
 }
 
 @Composable
@@ -64,28 +63,61 @@ fun SearchPage() {
     val keyboard = LocalSoftwareKeyboardController.current
     val url = q.contains("://") || q.startsWith("www.", true)
     val valid = validFeed(q)
-    val source = route.directory
-    var failed by remember(q, source) { mutableStateOf(false) }
+    var country by remember {
+        mutableStateOf(
+            app.prefs.getString("market", null)?.takeIf { it in markets }
+                ?: java.util.Locale.getDefault().country.takeIf { it in markets }
+                ?: "US"
+        )
+    }
+    val source = if (url) "" else if (q.isBlank()) route.browse else route.directory
+    val providers =
+        when (source) {
+            "" -> emptyList()
+            "All" -> catalogs
+            else -> listOf(source)
+        }
     var retry by remember { mutableIntStateOf(0) }
+    val groups = remember(q, source, country, retry) { mutableStateMapOf<String, List<Show>>() }
+    val errors = remember(q, source, country, retry) { mutableStateListOf<String>() }
+    val results = blend(providers.mapNotNull { groups[it] })
+    val loading = groups.size + errors.size < providers.size
     fun change(value: String) {
         route.directory = ""
-        route.results = null
         route.query = value
     }
-    LaunchedEffect(source, q, retry) {
-        if (source.isEmpty() || url || q.isBlank() || route.results != null) return@LaunchedEffect
-        failed = false
-        try {
-            route.results = withContext(Dispatchers.IO) {
-                val term = encode(q)
-                if (source == "Podverse")
-                    parsePodverse(fetch("https://api.podverse.fm/api/v1/podcast?searchTitle=$term"))
-                else parseFyyd(fetch("https://api.fyyd.de/0.2/search/podcast?count=36&title=$term"))
+    fun search(provider: String = "All") {
+        keyboard?.hide()
+        if (valid) route.open(Show(feed = q))
+        else if (!url && q.isNotBlank()) route.directory = provider
+    }
+    fun key(name: String) =
+        name + ":" + (if (name == "Apple" || name == "Top charts") country else "") + ":" + q
+    LaunchedEffect(source, q, country, retry) {
+        providers.forEach { name ->
+            launch {
+                val id = key(name)
+                val cached = route.directoryCache[id]
+                if (
+                    cached != null &&
+                        android.os.SystemClock.elapsedRealtime() - cached.first < 900000L
+                ) {
+                    groups[name] = cached.second
+                    return@launch
+                }
+                try {
+                    val shows =
+                        withContext(Dispatchers.IO) { discover(name, q, country.lowercase()) }
+                    groups[name] = shows
+                    route.directoryCache[id] = android.os.SystemClock.elapsedRealtime() to shows
+                    if (route.directoryCache.size > 24)
+                        route.directoryCache.remove(route.directoryCache.keys.first())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    errors.add(name)
+                }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failed = true
         }
     }
     val matches =
@@ -103,10 +135,6 @@ fun SearchPage() {
                 .distinctBy { it.id }
                 .filter { it.title.contains(q, true) }
                 .take(25)
-    fun submit() {
-        keyboard?.hide()
-        if (valid) route.open(Show(feed = q))
-    }
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(bottom = 26.dp),
@@ -129,39 +157,122 @@ fun SearchPage() {
                         if (route.query.isNotEmpty()) Round(I.Close, "Clear") { change("") }
                     },
                     keyboardOptions =
-                        KeyboardOptions(imeAction = if (valid) ImeAction.Go else ImeAction.Done),
-                    keyboardActions = KeyboardActions(onGo = { submit() }, onDone = { submit() }),
+                        KeyboardOptions(imeAction = if (valid) ImeAction.Go else ImeAction.Search),
+                    keyboardActions = KeyboardActions(onGo = { search() }, onSearch = { search() }),
                 )
                 Gap(14)
                 if (!url) {
-                    if (q.isEmpty()) {
-                        Label("Explore a topic", 18, true)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(listOf("Science", "Comedy", "History", "Technology", "News", "Music")) { topic ->
-                                Chip(topic) { change(topic) }
-                            }
-                        }
-                        Gap(12)
-                    }
-                    Label(if (q.isBlank()) "Enter a title or pick a topic, then choose Podverse or fyyd."
-                          else "Tap a directory to share your search with it.", 14, color = muted)
-                    Gap(10)
-                    if (q.isNotBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("Podverse", "fyyd").forEach { name ->
-                                Chip(name, I.Search, if (name == source) purple else lavender,
-                                     mod = Modifier.weight(1f)) {
+                    if (q.isBlank()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            items(
+                                listOf(
+                                    "Science",
+                                    "Comedy",
+                                    "History",
+                                    "Technology",
+                                    "News",
+                                    "Music",
+                                    "Sports",
+                                    "Business",
+                                )
+                            ) { topic ->
+                                Chip(topic, bg = surfaceTile) {
+                                    change(topic)
+                                    route.directory = "All"
                                     keyboard?.hide()
-                                    route.results = null
-                                    route.directory = name
-                                    retry++
                                 }
                             }
                         }
-                        Gap(12)
+                        Gap(16)
+                    }
+                    val choices = if (q.isBlank()) shelves else listOf("All") + catalogs
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        items(choices) { name ->
+                            val active = source == name
+                            Chip(
+                                name,
+                                if (name == "All") I.Search else null,
+                                if (active) purple else lavender,
+                                shape = rnd(if (active) 16 else 30),
+                            ) {
+                                if (q.isBlank()) route.browse = name else search(name)
+                            }
+                        }
+                    }
+                    if (q.isNotBlank() && source.isBlank()) {
+                        Gap(10)
+                        Label(
+                            "Search all three directories or choose one above. Shelf matches stay local.",
+                            14,
+                            color = muted,
+                        )
+                    }
+                    if (source.isNotEmpty()) {
+                        Gap(10)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val caption =
+                                when (source) {
+                                    "Top charts" -> "Apple Podcasts · Top shows"
+                                    "Trending" -> "Podverse · Past 24 hours"
+                                    "New" -> "New to fyyd · Recently listed"
+                                    "All" -> "Podverse, fyyd & Apple"
+                                    else -> source
+                                }
+                            Label(caption, 14, true, muted, Modifier.weight(1f))
+                            if ("Apple" in providers || source == "Top charts") {
+                                var expanded by remember { mutableStateOf(false) }
+                                Box {
+                                    Chip(country, I.KeyboardArrowDown, surfaceTile) {
+                                        expanded = true
+                                    }
+                                    DropdownMenu(expanded, { expanded = false }) {
+                                        markets.forEach { code ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        java.util.Locale.Builder()
+                                                            .setRegion(code)
+                                                            .build()
+                                                            .displayCountry
+                                                    )
+                                                },
+                                                onClick = {
+                                                    country = code
+                                                    app.prefs
+                                                        .edit()
+                                                        .putString("market", code)
+                                                        .apply()
+                                                    expanded = false
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Round(I.Refresh, "Refresh results") {
+                                providers.forEach { route.directoryCache.remove(key(it)) }
+                                retry++
+                            }
+                        }
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (errors.isNotEmpty()) {
+                            Label(
+                                "Couldn’t reach " +
+                                    errors.joinToString() +
+                                    ". Tap refresh to retry.",
+                                14,
+                                color = muted,
+                            )
+                        } else if (!loading && results.isEmpty()) {
+                            Label(
+                                "No public feeds found. Try another directory or topic.",
+                                14,
+                                color = muted,
+                            )
+                        }
                     }
                 }
-                if (q.isEmpty() || url) {
+                if (url) {
                     Column(
                         Modifier.fillMaxWidth().background(surfaceTile, rnd(26)).padding(16.dp)
                     ) {
@@ -192,7 +303,7 @@ fun SearchPage() {
                                 onAccent,
                                 Modifier.fillMaxWidth(),
                             ) {
-                                submit()
+                                search()
                             }
                         }
                     }
@@ -200,22 +311,57 @@ fun SearchPage() {
                 }
             }
         }
-        if (!url && source.isNotEmpty()) {
-            item {
-                Heading(source)
-                Column(Modifier.padding(horizontal = 18.dp)) {
-                    when {
-                        failed -> Chip("Try again", I.Refresh) { retry++ }
-                        route.results == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        route.results.isNullOrEmpty() -> Label("No public shows found. Try another title or directory.", 14)
+        itemsIndexed(results, key = { _, show -> "directory:" + show.feed }) { index, show ->
+            val knownArt = app.feeds[show.feed]?.firstOrNull()?.show?.art.orEmpty()
+            if (show.art.isBlank() && (knownArt.isBlank() || source == "Top charts")) {
+                Row(
+                    Modifier.fillMaxWidth().bounce { route.open(show) }.padding(18.dp, 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        Modifier.size(60.dp)
+                            .background(
+                                if (show.chartRank == 1) purple
+                                else if (index % 2 == 0) lavender else surfaceTile,
+                                rnd(20),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Label(
+                            if (source == "Top charts") show.chartRank.toString()
+                            else show.title.take(1).uppercase(),
+                            23,
+                            true,
+                            if (show.chartRank == 1) onAccent else ink,
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Label(show.title, 17, true, lines = 2)
+                        Label(show.author, 13, color = muted, lines = 1)
+                    }
+                    val following = app.followed.any { it.feed == show.feed }
+                    Round(
+                        if (following) I.Check else I.Add,
+                        if (following) "Unfollow" else "Follow",
+                    ) {
+                        app.follow(show)
                     }
                 }
+            } else ShowRow(if (show.art.isBlank()) show.copy(art = knownArt) else show)
+        }
+        if (q.isBlank())
+            item {
+                Column(Modifier.padding(horizontal = 18.dp)) {
+                    Label(
+                        "Topics and keyboard searches use all three directories. Paste a public HTTPS feed to preview it directly.",
+                        14,
+                        color = muted,
+                    )
+                    PolicyButton("Privacy policy", "privacy.txt")
+                }
             }
-            items(route.results.orEmpty(), key = { "directory:" + it.feed }) { ShowRow(it) }
-        }
-        if (!url && matches.isNotEmpty()) item {
-            Heading("On your shelf")
-        }
+        if (!url && matches.isNotEmpty()) item { Heading("On your shelf") }
         if (!url) items(matches, key = { it.feed }) { ShowRow(it) }
         if (episodes.isNotEmpty()) {
             item { Heading("Episodes") }
